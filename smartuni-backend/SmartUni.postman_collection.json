@@ -1,0 +1,176 @@
+{
+  "info": {
+    "name": "SmartUni Wallet API",
+    "_postman_id": "12345678-abcd-efgh-ijkl-987654321000",
+    "description": "Collection of SmartUni API routes for testing authentication and wallet operations",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Register Admin",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"admin_gigi\",\n  \"email\": \"admin.gigi@example.com\",\n  \"password\": \"mypassword\",\n  \"pin\": \"9999\",\n  \"role_title\": \"Super Admin\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:3000/api/register/admin",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "3000",
+          "path": ["api", "register", "admin"]
+        }
+      }
+    },
+    {
+      "name": "Login Admin",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin.gigi@example.com\",\n  \"password\": \"mypassword\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:3000/api/register/login",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "3000",
+          "path": ["api", "register", "login"]
+        }
+      }
+    },
+    {
+      "name": "Credit Feeding (Admin)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"student_id\": 5\n}"
+        },
+        "url": {
+          "raw": "http://localhost:3000/wallet/credit-feeding",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "3000",
+          "path": ["wallet", "credit-feeding"]
+        }
+      }
+    },
+    {
+      "name": "Get Wallet Balance",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://localhost:3000/wallet/5",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "3000",
+          "path": ["wallet", "5"]
+        }
+      }
+    },
+    {
+      "name": "Student Transfer",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sender_id\": 5,\n  \"receiver_id\": 8,\n  \"amount\": 2000,\n  \"pin\": \"1234\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:3000/wallet/transfer",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "3000",
+          "path": ["wallet", "transfer"]
+        }
+      }
+    },
+    {
+      "name": "Pay Vendor",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"student_id\": 5,\n  \"vendor_id\": 15,\n  \"amount\": 1500,\n  \"pin\": \"1234\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:3000/wallet/pay-vendor",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "3000",
+          "path": ["wallet", "pay-vendor"]
+        }
+      }
+    },
+    {
+      "name": "Vendor Withdraw",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{vendor_token}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"vendor_id\": 15,\n  \"amount\": 50000,\n  \"pin\": \"5678\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:3000/wallet/vendor-withdraw",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "3000",
+          "path": ["wallet", "vendor-withdraw"]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "admin_token",
+      "value": ""
+    },
+    {
+      "key": "student_token",
+      "value": ""
+    },
+    {
+      "key": "vendor_token",
+      "value": ""
+    }
+  ]
+}
