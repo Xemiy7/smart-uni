@@ -4,7 +4,11 @@ const router = express.Router();
 const pool = require('../config/db');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const { authenticateToken, authorizeRole } = require('../middleware/authMiddleware');
+const {
+  authenticateToken,
+  authorizeRole,
+  authorizeSuperAdmin,
+} = require('../middleware/authMiddleware');
 const {
   normalizeMatric,
   isValidMatric,
@@ -189,11 +193,35 @@ router.get('/profile', authenticateToken, async (req, res) => {
 // ======================================================
 // UPDATE USER
 // ======================================================
-router.put('/:id', async (req, res) => {
+// Only numeric ids reach this handler. Other single-segment paths such as
+// /change-password and /change-pin are passed on to their own routes below.
+router.put('/:id', (req, res, next) => {
+  if (!/^\d+$/.test(req.params.id)) return next('route');
+  next();
+}, authenticateToken, async (req, res) => {
   const { id } = req.params;
-  const { username, email, role } = req.body;
+  const isAdmin = req.user.role === 'admin';
+
+  if (!isAdmin && String(req.user.id) !== id) {
+    return res.status(403).json({ error: 'You can only update your own account' });
+  }
+  if (req.body.role !== undefined && !isAdmin) {
+    return res.status(403).json({ error: 'Only an admin can change a role' });
+  }
 
   try {
+    const [rows] = await pool.query(
+      'SELECT username, email, role FROM users WHERE id = ?',
+      [id]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const current = rows[0];
+    const username = req.body.username ?? current.username;
+    const email = req.body.email ?? current.email;
+    const role = req.body.role ?? current.role;
+
     await pool.query(
       'UPDATE users SET username = ?, email = ?, role = ? WHERE id = ?',
       [username, email, role, id]
@@ -273,7 +301,7 @@ router.post('/student', async (req, res) => {
 
     const [result] = await connection.query(
       'INSERT INTO users (username, email, role, password_hash, pin, profile_image, gender, date_of_birth, contact_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [username, normalizedEmail, 'student', hashedPassword, pin || '0000', profile_image || null, gender || null, date_of_birth || null, contact_info || null],
+      [username, normalizedEmail, 'student', hashedPassword, pin ? pin.toString() : null, profile_image || null, gender || null, date_of_birth || null, contact_info || null],
     );
 
     const userId = result.insertId;
@@ -379,9 +407,10 @@ router.post('/vendor', async (req, res) => {
 
 
 // ======================================================
-// ADMIN REGISTRATION
+// ADMIN REGISTRATION (an existing admin or superadmin only; create the first
+// admin with scripts/create-admin.js)
 // ======================================================
-router.post('/admin', async (req, res) => {
+router.post('/admin', authenticateToken, authorizeSuperAdmin, async (req, res) => {
   const { username, email, password, pin, role_title } = req.body;
 
   try {
@@ -786,10 +815,17 @@ router.post('/verify-pin', authenticateToken, async (req, res) => {
     return res.status(400).json({ error: 'PIN must be exactly 4 digits' });
   }
   try {
-    await pool.query('UPDATE users SET pin = ? WHERE id = ?', [
-      pin.toString(),
-      req.user.id,
-    ]);
+    // Sets the PIN only when the account has none yet. Changing an existing
+    // PIN goes through /change-pin, which asks for the current one.
+    const [result] = await pool.query(
+      "UPDATE users SET pin = ? WHERE id = ? AND (pin IS NULL OR pin = '')",
+      [pin.toString(), req.user.id],
+    );
+    if (result.affectedRows === 0) {
+      return res.status(409).json({
+        error: 'A PIN is already set. Use change PIN to update it.',
+      });
+    }
     res.json({ success: true, message: 'PIN saved successfully' });
   } catch (err) {
     res.status(500).json({ error: err.message });

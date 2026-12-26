@@ -3,6 +3,11 @@ const crypto = require('crypto');
 const router = express.Router();
 const pool = require('../config/db');
 const { authenticateToken, authorizeRole } = require('../middleware/authMiddleware');
+const {
+  PaymentError,
+  withTransaction,
+  transferBetweenWallets,
+} = require('../utils/funds');
 
 function buildReferenceNo(sessionId) {
   return `SMU-${sessionId.substring(0, 8).toUpperCase()}`;
@@ -243,6 +248,9 @@ router.get('/:userId', authenticateToken, async (req, res) => {
   if (userId === 'balance' || userId === 'history' || userId === 'vendor') {
     return res.status(404).json({ error: 'Not found' });
   }
+  if (String(req.user.id) !== String(userId) && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only view your own wallet' });
+  }
 
   try {
     const wallet = await ensureWallet(userId);
@@ -433,46 +441,57 @@ router.post('/feeding/complete', authenticateToken, async (req, res) => {
     const studentWallet = await ensureWallet(studentId);
     const vendorWallet = await ensureWallet(scanningVendorId);
 
-    if (parseFloat(studentWallet.balance) < amount) {
-      return res.status(400).json({ error: 'Student has insufficient balance' });
+    let claimed;
+    try {
+      claimed = await withTransaction(pool, async (conn) => {
+        // Claim the session first: if the same QR code is scanned twice at
+        // once, only one scan gets the row and the other one charges nothing.
+        const [claim] = await conn.query(
+          `UPDATE feeding_sessions
+           SET status = 'completed', completed_at = NOW(), reference_no = ?
+           WHERE session_id = ? AND status = 'pending'`,
+          [referenceNo, session.session_id],
+        );
+        if (claim.affectedRows === 0) return false;
+
+        await transferBetweenWallets(
+          conn,
+          studentId,
+          scanningVendorId,
+          amount,
+          'Student has insufficient balance',
+        );
+        await conn.query(
+          `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
+           VALUES (?, ?, ?, 'debit', ?, ?, 'feeding', 'completed')`,
+          [studentWallet.wallet_id, scanningVendorId, amount, `Payment to ${vendorName}`, referenceNo],
+        );
+        await conn.query(
+          `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
+           VALUES (?, ?, ?, 'credit', ?, ?, 'feeding', 'completed')`,
+          [vendorWallet.wallet_id, studentId, amount, 'Feeding payment', referenceNo],
+        );
+        return true;
+      });
+    } catch (err) {
+      if (err instanceof PaymentError) return res.status(err.status).json(err.body);
+      throw err;
     }
 
-    await pool.query(
-      'UPDATE wallets SET balance = balance - ? WHERE user_id = ?',
-      [amount, studentId],
-    );
-    await pool.query(
-      'UPDATE wallets SET balance = balance + ? WHERE user_id = ?',
-      [amount, scanningVendorId],
-    );
-
-    await pool.query(
-      `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
-       VALUES (?, ?, ?, 'debit', ?, ?, 'feeding', 'completed')`,
-      [
-        studentWallet.wallet_id,
-        scanningVendorId,
-        amount,
-        `Payment to ${vendorName}`,
-        referenceNo,
-      ],
-    );
-    await pool.query(
-      `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
-       VALUES (?, ?, ?, 'credit', ?, ?, 'feeding', 'completed')`,
-      [
-        vendorWallet.wallet_id,
-        studentId,
-        amount,
-        'Feeding payment',
-        referenceNo,
-      ],
-    );
-
-    await pool.query(
-      "UPDATE feeding_sessions SET status = 'completed', completed_at = NOW(), reference_no = ? WHERE session_id = ?",
-      [referenceNo, session.session_id],
-    );
+    if (!claimed) {
+      const [latest] = await pool.query(
+        'SELECT status FROM feeding_sessions WHERE session_id = ?',
+        [session.session_id],
+      );
+      if (latest[0]?.status === 'completed') {
+        return res.json({
+          message: 'Payment already completed',
+          status: 'completed',
+          reference_no: referenceNo,
+        });
+      }
+      return res.status(400).json({ error: 'Payment session is no longer valid' });
+    }
 
     res.json({
       message: 'Payment completed successfully',
@@ -669,48 +688,56 @@ router.post('/transfer/complete', authenticateToken, async (req, res) => {
     const senderWallet = await ensureWallet(senderId);
     const receiverWallet = await ensureWallet(receiverId);
 
-    if (parseFloat(senderWallet.balance) < amount) {
-      return res.status(400).json({ error: 'Sender has insufficient balance' });
+    let claimed;
+    try {
+      claimed = await withTransaction(pool, async (conn) => {
+        // Claim the session first so a transfer can only be paid out once.
+        const [claim] = await conn.query(
+          `UPDATE transfer_sessions
+           SET status = 'completed', receiver_id = ?, completed_at = NOW(), reference_no = ?
+           WHERE session_id = ? AND status = 'pending'`,
+          [receiverId, referenceNo, session.session_id],
+        );
+        if (claim.affectedRows === 0) return false;
+
+        await transferBetweenWallets(
+          conn,
+          senderId,
+          receiverId,
+          amount,
+          'Sender has insufficient balance',
+        );
+        await conn.query(
+          `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
+           VALUES (?, ?, ?, 'debit', ?, ?, 'transfer', 'completed')`,
+          [senderWallet.wallet_id, receiverId, amount, `Transfer to ${receiverName}`, referenceNo],
+        );
+        await conn.query(
+          `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
+           VALUES (?, ?, ?, 'credit', ?, ?, 'transfer', 'completed')`,
+          [receiverWallet.wallet_id, senderId, amount, `Transfer from ${senderName}`, referenceNo],
+        );
+        return true;
+      });
+    } catch (err) {
+      if (err instanceof PaymentError) return res.status(err.status).json(err.body);
+      throw err;
     }
 
-    await pool.query(
-      'UPDATE wallets SET balance = balance - ? WHERE user_id = ?',
-      [amount, senderId],
-    );
-    await pool.query(
-      'UPDATE wallets SET balance = balance + ? WHERE user_id = ?',
-      [amount, receiverId],
-    );
-
-    await pool.query(
-      `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
-       VALUES (?, ?, ?, 'debit', ?, ?, 'transfer', 'completed')`,
-      [
-        senderWallet.wallet_id,
-        receiverId,
-        amount,
-        `Transfer to ${receiverName}`,
-        referenceNo,
-      ],
-    );
-    await pool.query(
-      `INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type, description, reference_no, category, status)
-       VALUES (?, ?, ?, 'credit', ?, ?, 'transfer', 'completed')`,
-      [
-        receiverWallet.wallet_id,
-        senderId,
-        amount,
-        `Transfer from ${senderName}`,
-        referenceNo,
-      ],
-    );
-
-    await pool.query(
-      `UPDATE transfer_sessions
-       SET status = 'completed', receiver_id = ?, completed_at = NOW(), reference_no = ?
-       WHERE session_id = ?`,
-      [receiverId, referenceNo, session.session_id],
-    );
+    if (!claimed) {
+      const [latest] = await pool.query(
+        'SELECT status FROM transfer_sessions WHERE session_id = ?',
+        [session.session_id],
+      );
+      if (latest[0]?.status === 'completed') {
+        return res.json({
+          message: 'Transfer already completed',
+          status: 'completed',
+          reference_no: referenceNo,
+        });
+      }
+      return res.status(400).json({ error: 'Transfer session is no longer valid' });
+    }
 
     res.json({
       message: 'Transfer completed successfully',
@@ -725,51 +752,58 @@ router.post('/transfer/complete', authenticateToken, async (req, res) => {
   }
 });
 
-// Legacy direct pay (kept for compatibility)
+// Legacy direct pay (kept for compatibility). The payer is always the
+// signed-in student; a student_id in the body is ignored.
 router.post('/pay-vendor', authenticateToken, async (req, res) => {
-  const student_id = req.body.student_id || req.user.id;
+  const studentId = req.user.id;
   const { vendor_id, amount, pin } = req.body;
 
-  if (pin && pin.toString().length !== 4) {
+  if (req.user.role !== 'student') {
+    return res.status(403).json({ error: 'Only students can pay vendors' });
+  }
+  if (!vendor_id || amount === undefined || !pin) {
+    return res.status(400).json({ error: 'vendor_id, amount and pin are required' });
+  }
+  if (!/^\d{4}$/.test(pin.toString())) {
     return res.status(400).json({ error: 'PIN must be 4 digits' });
+  }
+  const parsedAmount = Number(amount);
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    return res.status(400).json({ error: 'Invalid amount' });
   }
 
   try {
-    if (pin) {
-      const pinValid = await verifyUserPin(student_id, pin);
-      if (!pinValid) {
-        return res.status(403).json({ error: 'Invalid PIN' });
-      }
+    const pinValid = await verifyUserPin(studentId, pin);
+    if (!pinValid) {
+      return res.status(403).json({ error: 'Invalid PIN' });
     }
 
-    const parsedAmount = parseFloat(amount);
-    const studentWallet = await ensureWallet(student_id);
+    const [vendorRows] = await pool.query(
+      "SELECT id FROM users WHERE id = ? AND role = 'vendor'",
+      [vendor_id],
+    );
+    if (!vendorRows.length) {
+      return res.status(404).json({ error: 'Vendor not found' });
+    }
+
+    const studentWallet = await ensureWallet(studentId);
     const vendorWallet = await ensureWallet(vendor_id);
 
-    if (parseFloat(studentWallet.balance) < parsedAmount) {
-      return res.status(400).json({ error: 'Insufficient balance' });
-    }
-
-    await pool.query(
-      'UPDATE wallets SET balance = balance - ? WHERE user_id = ?',
-      [parsedAmount, student_id],
-    );
-    await pool.query(
-      'UPDATE wallets SET balance = balance + ? WHERE user_id = ?',
-      [parsedAmount, vendor_id],
-    );
-
-    await pool.query(
-      'INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type) VALUES (?, ?, ?, ?)',
-      [studentWallet.wallet_id, vendor_id, parsedAmount, 'debit'],
-    );
-    await pool.query(
-      'INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type) VALUES (?, ?, ?, ?)',
-      [vendorWallet.wallet_id, vendor_id, parsedAmount, 'credit'],
-    );
+    await withTransaction(pool, async (conn) => {
+      await transferBetweenWallets(conn, studentId, vendor_id, parsedAmount);
+      await conn.query(
+        'INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type) VALUES (?, ?, ?, ?)',
+        [studentWallet.wallet_id, vendor_id, parsedAmount, 'debit'],
+      );
+      await conn.query(
+        'INSERT INTO transactions (wallet_id, recipient_id, amount, txn_type) VALUES (?, ?, ?, ?)',
+        [vendorWallet.wallet_id, studentId, parsedAmount, 'credit'],
+      );
+    });
 
     res.json({ message: 'Payment successful' });
   } catch (err) {
+    if (err instanceof PaymentError) return res.status(err.status).json(err.body);
     res.status(500).json({ error: err.message });
   }
 });
