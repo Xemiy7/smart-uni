@@ -81,6 +81,33 @@ CREATE TABLE qr_payments (
   FOREIGN KEY (vendor_id) REFERENCES vendors(vendor_id) ON DELETE CASCADE
 );
 
+-- Faculties table
+CREATE TABLE faculties (
+  faculty_id INT AUTO_INCREMENT PRIMARY KEY,
+  faculty_name VARCHAR(100) UNIQUE NOT NULL,
+  description TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Departments table
+CREATE TABLE departments (
+  department_id INT AUTO_INCREMENT PRIMARY KEY,
+  department_name VARCHAR(100) NOT NULL,
+  faculty_id INT,
+  FOREIGN KEY (faculty_id) REFERENCES faculties(faculty_id) ON DELETE CASCADE,
+  UNIQUE KEY unique_dept_faculty (department_name, faculty_id)
+);
+
+-- Courses table (updated to link to department)
+CREATE TABLE courses (
+  course_id INT AUTO_INCREMENT PRIMARY KEY,
+  course_code VARCHAR(20) UNIQUE NOT NULL,
+  course_title VARCHAR(255) NOT NULL,
+  department_id INT,
+  units INT,
+  FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE CASCADE
+);
+
 -- Registrations table
 CREATE TABLE registrations (
   reg_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -124,33 +151,6 @@ CREATE TABLE notifications (
   status ENUM('unread','read') DEFAULT 'unread',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
--- Faculties table
-CREATE TABLE faculties (
-  faculty_id INT AUTO_INCREMENT PRIMARY KEY,
-  faculty_name VARCHAR(100) UNIQUE NOT NULL,
-  description TEXT,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- Departments table
-CREATE TABLE departments (
-  department_id INT AUTO_INCREMENT PRIMARY KEY,
-  department_name VARCHAR(100) NOT NULL,
-  faculty_id INT,
-  FOREIGN KEY (faculty_id) REFERENCES faculties(faculty_id) ON DELETE CASCADE,
-  UNIQUE KEY unique_dept_faculty (department_name, faculty_id)
-);
-
--- Courses table (updated to link to department)
-CREATE TABLE courses (
-  course_id INT AUTO_INCREMENT PRIMARY KEY,
-  course_code VARCHAR(20) UNIQUE NOT NULL,
-  course_title VARCHAR(255) NOT NULL,
-  department_id INT,
-  units INT,
-  FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE CASCADE
 );
 
 -- Insert Lead City University faculties and departments (see data/lcu_faculties.js for full seed)
