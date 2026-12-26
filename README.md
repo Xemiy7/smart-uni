@@ -1,5 +1,7 @@
 # SmartUni
 
+[![Backend tests](https://github.com/Xemiy7/smart-uni/actions/workflows/backend-tests.yml/badge.svg)](https://github.com/Xemiy7/smart-uni/actions/workflows/backend-tests.yml)
+
 A cross-platform university management app, built as my final-year Software Engineering project at Lead City University. Students, staff, vendors and administrators each get their own dashboard, and campus payments (feeding credits, vendor payments and student-to-student transfers) run on QR codes protected by a transaction PIN.
 
 ## What it does
@@ -28,6 +30,7 @@ cd smartuni-backend
 cp .env.example .env      # set DB credentials and JWT_SECRET
 mysql -u root -p smartuni < schema.sql
 npm install
+node scripts/create-admin.js "Admin" admin@example.com 'a-strong-password'   # first admin
 npm run dev
 ```
 
@@ -40,3 +43,19 @@ flutter run
 ```
 
 Set the API address in `smartuni/lib/config/`. `smartuni/DEPLOYMENT.md` covers running the backend permanently with PM2 and building release packages.
+
+## Tests
+
+The backend has API tests written with Jest and Supertest. They run against a real MySQL database, because the payment code relies on MySQL transactions and row locks, and a mock would not show whether two payments at the same moment can spend the same money. GitHub Actions runs them on every push that touches the backend.
+
+They cover login and account status, student registration, who may edit an account, PIN setup and change, admin creation, wallet privacy, QR transfers (PIN, daily limit, paying out once when a QR code is scanned several times at once, never going below zero), feeding payments and direct vendor payments.
+
+To run them locally, start a throwaway MySQL and run the suite:
+
+```bash
+docker run -d --name smartuni-test-db -e MYSQL_ROOT_PASSWORD=test -p 127.0.0.1:3399:3306 mysql:8.0
+cd smartuni-backend
+npm test
+```
+
+The tests create and wipe a database called `smartuni_test`, and refuse to run against a database whose name does not contain "test". Connection settings can be changed with `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_PASSWORD`.

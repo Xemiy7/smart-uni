@@ -29,7 +29,6 @@ class AuthService {
       'username': data['name'] ?? data['username'] ?? '',
       'email': data['email'] ?? '',
       'password': data['password'] ?? '',
-      'pin': '0000',
       'department': data['department'] ?? '',
       'faculty': data['faculty'] ?? '',
       'gender': data['gender'] ?? '',
