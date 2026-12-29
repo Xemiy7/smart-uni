@@ -1,6 +1,7 @@
 # SmartUni
 
 [![Backend tests](https://github.com/Xemiy7/smart-uni/actions/workflows/backend-tests.yml/badge.svg)](https://github.com/Xemiy7/smart-uni/actions/workflows/backend-tests.yml)
+[![App tests](https://github.com/Xemiy7/smart-uni/actions/workflows/app-tests.yml/badge.svg)](https://github.com/Xemiy7/smart-uni/actions/workflows/app-tests.yml)
 
 A cross-platform university management app, built as my final-year Software Engineering project at Lead City University. Students, staff, vendors and administrators each get their own dashboard, and campus payments (feeding credits, vendor payments and student-to-student transfers) run on QR codes protected by a transaction PIN.
 
@@ -59,3 +60,10 @@ npm test
 ```
 
 The tests create and wipe a database called `smartuni_test`, and refuse to run against a database whose name does not contain "test". Connection settings can be changed with `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_PASSWORD`.
+
+The Flutter app has unit and widget tests for matric number parsing and student levels, receipt and transaction display (including the receipt widgets), the social-card QR code, social ranks, role helpers and the data models. Run them with:
+
+```bash
+cd smartuni
+flutter test
+```

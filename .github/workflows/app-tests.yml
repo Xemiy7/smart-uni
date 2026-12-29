@@ -1,0 +1,31 @@
+name: App tests
+
+on:
+  push:
+    paths:
+      - 'smartuni/**'
+      - '.github/workflows/app-tests.yml'
+  pull_request:
+    paths:
+      - 'smartuni/**'
+      - '.github/workflows/app-tests.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: smartuni
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - run: flutter test
